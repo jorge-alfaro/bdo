@@ -23,7 +23,16 @@ import '../styles/global.css';
   </div>
 
   <!-- NEXT BOSS · el retrato -->
-  <div class="compass-card">
+  <div class="compass-card" id="compass">
+    <button class="cc-toggle" id="ccToggle" type="button" aria-pressed="false"
+            aria-label="Vista compacta" title="Vista compacta">
+      <svg class="i-expand" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M3 9V3h6M21 9V3h-6M3 15v6h6M21 15v6h-6"/>
+      </svg>
+      <svg class="i-collapse" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M9 3v6H3M21 9h-6V3M3 15h6v6M21 15v6h-6"/>
+      </svg>
+    </button>
     <div class="heading" id="region">—</div>
     <div class="nb">
       <div class="portrait">
@@ -66,14 +75,22 @@ import '../styles/global.css';
     </button>
     <div class="col-body">
       <div class="notes-grid">
-        <div class="notes-block">
-          <div class="nb-head">
-            <h3>Semanal</h3>
-            <button class="addbtn" data-modal="weekly" title="Agregar tarea semanal" aria-label="Agregar tarea semanal">+</button>
+        <div class="rail-left">
+          <div class="notes-block">
+            <div class="nb-head">
+              <h3>Semanal</h3>
+            </div>
+            <div id="weeklies"></div>
           </div>
-          <div id="weeklies"></div>
+          <div class="notes-block" id="nb-daily">
+            <div class="nb-head">
+              <h3>Diaria</h3>
+              <span class="nb-note">Reset 6:00 PM</span>
+            </div>
+            <div id="dailies"></div>
+          </div>
         </div>
-        <div class="notes-block">
+        <div class="notes-block" id="nb-todos">
           <div class="nb-head">
             <h3>Rápidas</h3>
             <button class="addbtn" data-modal="todo" title="Agregar nota" aria-label="Agregar nota">+</button>
@@ -85,17 +102,25 @@ import '../styles/global.css';
   </div>
 
   <!-- JEFES MUNDIALES -->
-  <div class="paper">
+  <div class="paper" id="card-bosses">
     <h2>Jefes Mundiales</h2>
     <div class="sub">Recompensas limitadas por semana · toca para marcar</div>
     <div class="bosses" id="bosses"></div>
     <div style="text-align:right;margin-top:10px"><button class="rst" id="rstB">Reiniciar semana</button></div>
 
-    <h2 style="margin-top:20px">Horarios de tu región</h2>
-    <div class="sc"><table>
-      <thead><tr><th>Hora</th><th>Jefe</th><th>Días</th><th></th></tr></thead>
-      <tbody id="sched"></tbody>
-    </table></div>
+    <div class="sched-block closed" id="schedBlock">
+      <h2 class="sched-title">Horarios de tu región</h2>
+      <button class="sched-bar" id="schedBar" type="button" aria-expanded="false" aria-controls="schedBody">
+        <span>Horarios de tu región</span>
+        <span class="col-caret" aria-hidden="true"></span>
+      </button>
+      <div class="sched-body" id="schedBody">
+        <div class="sc"><table>
+          <thead><tr><th>Hora</th><th>Jefe</th><th>Días</th><th></th></tr></thead>
+          <tbody id="sched"></tbody>
+        </table></div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -103,11 +128,7 @@ import '../styles/global.css';
 <div class="modal-overlay" id="modal" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <h3 id="modalTitle">Nueva nota</h3>
-    <div id="modalWeekly" class="modal-fields" hidden>
-      <input id="wi" placeholder="Título...">
-      <input id="wid" placeholder="Descripción...">
-    </div>
-    <div id="modalTodo" class="modal-fields" hidden>
+    <div class="modal-fields">
       <input id="ti" placeholder="Agregar nota...">
     </div>
     <div class="modal-actions">
@@ -169,6 +190,24 @@ function group(list,start){ // agrupa jefes a la misma hora
   const g=list.filter(o=>+o.at===+first.at);
   return {at:first.at,items:g,end:start+g.length};
 }
+// Jefe que acaba de empezar: ventana de batalla de 5 min hacia atrás
+const BATTLE_MS=5*60*1000;
+function recentGroup(now){
+  const from=+now-BATTLE_MS,hits=[];
+  for(let i=0;i<2;i++){ // i=1 cubre la medianoche
+    const day=new Date(now.getFullYear(),now.getMonth(),now.getDate()-i);
+    SCHEDULE.forEach(s=>{
+      if(!s.d.includes(day.getDay()))return;
+      const [h,m]=s.t.split(":").map(Number);
+      const at=new Date(day.getFullYear(),day.getMonth(),day.getDate(),h,m,0);
+      if(+at<=+now&&+at>from)hits.push({at,s});
+    });
+  }
+  if(!hits.length)return null;
+  hits.sort((a,b)=>a.at-b.at);
+  const lastAt=+hits[hits.length-1].at;
+  return {at:new Date(lastAt),items:hits.filter(h=>+h.at===lastAt)};
+}
 const fmt=ms=>{const s=Math.max(0,Math.floor(ms/1000));return pad(Math.floor(s/3600))+":"+pad(Math.floor(s%3600/60))+":"+pad(s%60)};
 const fmtShort=ms=>{const s=Math.max(0,Math.floor(ms/1000));const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return `${h}h ${pad(m)}m`};
 const hm=d=>pad(d.getHours())+":"+pad(d.getMinutes());
@@ -195,15 +234,43 @@ function paint(g,slotName,slotCd,slotAt,next){
   else{$("fImg").src=g.items[0].s.img;}
 }
 let curKey="";
+// Aviso de jefe — parpadea vino 3 veces a los 10 min y se queda vino hasta la hora
+const ALERT_MS=10*60*1000;
+const compassCard=$("compass");
+let alertAt=0;
+function replayBlink(el){el.classList.remove("due-blink");void el.offsetWidth;el.classList.add("due-blink")}
+function alertWine(g,now,battle){
+  if(!g||(!battle&&+g.at-now>ALERT_MS)){compassCard.classList.remove("due","due-blink");alertAt=0;return}
+  compassCard.classList.add("due");
+  if(battle){compassCard.classList.remove("due-blink");return}
+  if(alertAt!==+g.at){alertAt=+g.at;replayBlink(compassCard)}
+}
 function tick(){
   const now=new Date();
+  syncDaily(now);
   $("time").textContent=pad(now.getHours())+":"+pad(now.getMinutes())+":"+pad(now.getSeconds());
   let d=now.toLocaleDateString("es-MX",{weekday:"short"});
   $("date").textContent=d.replace(/\./g,"").toUpperCase();
   $("weeklyTimer").textContent=weeklyTimer();
   const l=occ(),g1=group(l,0),g2=g1?group(l,g1.end):null;
-  if(g1){$("nCd").textContent=fmt(g1.at-now);const k=+g1.at+"|"+(g2?+g2.at:0);if(k!==curKey){curKey=k;paint(g1,"nName","nCd","nAt",true);paint(g2,"fName","fCd","fAt",false);renderSched(g1.at)}}
-  if(g2)$("fCd").textContent=fmtShort(g2.at-now);
+  const battle=recentGroup(now);
+  // el slot principal muestra el jefe en batalla o, si no, el próximo
+  const view=battle||g1;
+  const next=battle?g1:g2;
+  if(view){
+    const k=battle?"B"+ +view.at+"|"+(g1?+g1.at:0):+view.at+"|"+(g2?+g2.at:0);
+    if(k!==curKey){curKey=k;paint(view,"nName","nCd","nAt",true);paint(next,"fName","fCd","fAt",false);renderSched(view.at)}
+  }
+  if(battle){
+    $("nCd").textContent="En Batalla";
+    $("nCd").classList.add("battle");
+    $("fCd").textContent=g1?fmtShort(g1.at-now):"";
+  }else if(g1){
+    $("nCd").classList.remove("battle");
+    $("nCd").textContent=fmt(g1.at-now);
+    $("fCd").textContent=g2?fmtShort(g2.at-now):"";
+  }
+  alertWine(view,now,!!battle);
 }
 function renderSched(nextAt){
   $("sched").innerHTML=SCHEDULE.map(s=>{
@@ -217,29 +284,63 @@ function renderB(){
     return `<div class="b ${done?"done":""}" data-n="${b.n}"><div class="em"><img src="${b.img}" alt="${b.n}"></div><b>${b.n}</b><div class="c">${done?"✔ ":"○ "}${c} / ${b.max}</div><small>${b.r}</small>${done?'<span class="stamp">Hecho</span>':""}</div>`}).join("");
   document.querySelectorAll(".b").forEach(e=>e.onclick=()=>{const b=BOSSES.find(x=>x.n===e.dataset.n);cnt[b.n]=(cnt[b.n]||0)>=b.max?0:(cnt[b.n]||0)+1;store.set("bdo_cnt",cnt);renderB()});
 }
-function resetWeek(){cnt={};store.set("bdo_cnt",cnt);renderB();weeklies=weeklies.map(w=>({...w,done:false}));store.set("bdo_weekly",weeklies);renderW()}
+function resetWeek(){cnt={};store.set("bdo_cnt",cnt);renderB();weeklyDone=WEEKLY.map(()=>false);store.set("bdo_weekly_done",weeklyDone);renderW()}
 $("rstB").onclick=()=>{$("confirm").hidden=false;$("confirmOk").focus()};
 $("confirmOk").onclick=()=>{resetWeek();$("confirm").hidden=true};
 $("confirmCancel").onclick=()=>{$("confirm").hidden=true};
 $("confirm").addEventListener("click",e=>{if(e.target===$("confirm"))$("confirm").hidden=true});
-// Semanal (checklist) — las tareas persisten, solo se desmarca el check al resetear
-let weeklies=(store.get("bdo_weekly",[])||[]).map(w=>typeof w==="string"?{t:w,done:false,desc:""}:{t:w.t,done:!!w.done,desc:w.desc||""});
-function renderW(){
-  $("weeklies").innerHTML=weeklies.map((w,i)=>`<div class="wi"><label class="chk"><input type="checkbox" data-i="${i}" ${w.done?"checked":""}><div><b></b><small></small></div></label><button class="btnx" data-i="${i}">✕</button></div>`).join("");
-  document.querySelectorAll("#weeklies .wi").forEach((el,i)=>{
-    el.querySelector("b").textContent=weeklies[i].t;
-    el.querySelector("small").textContent=weeklies[i].desc;
-    el.querySelector("input").onchange=e=>{weeklies[i].done=e.target.checked;store.set("bdo_weekly",weeklies)};
-    el.querySelector("button").onclick=()=>{weeklies.splice(i,1);store.set("bdo_weekly",weeklies);renderW()};
+// Listas fijas — Semanal y Diaria no se editan; Diaria se reinicia a las 6:00 PM
+const HORSE='<i class="em" aria-hidden="true">♞</i>';
+const LIANA="/assets/npc/liana.webp";
+const WEEKLY=[
+  {t:"[Semanal - Doma]",d:"Captura "+HORSE,ico:LIANA},
+  {t:"[Semanal - Compra]",d:"Catalizadores",ico:LIANA},
+  {t:"[Semanal - Canje]",d:"Orbe primordial de Krógdalo",ico:"/assets/riquezas/voracidad.webp"},
+  {t:'[Combate] <span class="q">x1000</span>',d:"Colmillo de dragón",ico:"/assets/potion/colmillo.webp",g:"[Combate] El legado de la diosa Silva"},
+  {t:'[Combate] <span class="q">x1500</span>',d:"Juramento del lobo escarlata",ico:"/assets/potion/juramento.webp",g:"[Combate] El legado de la diosa Silva"},
+  {t:'[Combate] <span class="q">x1000</span>',d:"Campana melódica",ico:"/assets/potion/campana.webp",g:"[Combate] El legado de la diosa Silva"}
+];
+const DAILY=[
+  {t:"[Diaria - Doma]",d:"Captura "+HORSE,ico:LIANA},
+  {t:"[Diaria - Doma]",d:"Captura "+HORSE,n:"Registralo en un establo",ico:LIANA},
+  {t:"[Diaria - Cocina]",d:"Prepara [Verduras encurtidas] x100",ico:LIANA}
+];
+function renderFixed(host,list,done,save){
+  list.forEach((_,i)=>{if(typeof done[i]!=="boolean")done[i]=false});
+  host.innerHTML=list.map((x,i)=>
+    ((x.g&&(!list[i-1]||list[i-1].g!==x.g))?`<div class="di-group">${x.g}</div>`:"")+
+    `<div class="di"><label class="chk"><input type="checkbox" data-i="${i}" ${done[i]?"checked":""}>`+
+    `<span class="di-ico"><img src="${x.ico}" alt=""></span>`+
+    `<span class="di-txt"><b>${x.t}</b>${x.d?`<small>${x.d}</small>`:""}${x.n?`<small class="dim">${x.n}</small>`:""}</span>`+
+    `</label></div>`).join("");
+  host.querySelectorAll("input").forEach(inp=>{
+    inp.onchange=e=>{done[+inp.dataset.i]=e.target.checked;save()};
   });
 }
-function addW(){
-  const t=$("wi").value.trim();if(!t)return false;
-  const d=$("wid").value.trim();
-  weeklies.push({t,done:false,desc:d});
-  store.set("bdo_weekly",weeklies);renderW();
-  return true;
+// Semanal fija — solo se desmarca con "Reiniciar semana"
+let weeklyDone=store.get("bdo_weekly_done",null)||WEEKLY.map(()=>false);
+function renderW(){renderFixed($("weeklies"),WEEKLY,weeklyDone,()=>store.set("bdo_weekly_done",weeklyDone))}
+// Diaria fija — el ciclo cambia a las 18:00 locales
+function dayKey(now){
+  const d=new Date(now);
+  if(d.getHours()<18)d.setDate(d.getDate()-1);
+  return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
 }
+let dailyState=store.get("bdo_daily",null);
+function syncDaily(now){
+  const k=dayKey(now||new Date());
+  if(!dailyState||dailyState.key!==k){
+    dailyState={key:k,done:DAILY.map(()=>false)};
+    store.set("bdo_daily",dailyState);
+    renderD();
+  }
+}
+function renderD(){
+  if(!dailyState)syncDaily();
+  if(!dailyState)return;
+  renderFixed($("dailies"),DAILY,dailyState.done,()=>store.set("bdo_daily",dailyState));
+}
+
 // Pendientes
 let todos=store.get("bdo_todos",[]);
 function renderT(){
@@ -249,39 +350,51 @@ function renderT(){
 function addT(){const v=$("ti").value.trim();if(!v)return false;todos.push(v);store.set("bdo_todos",todos);renderT();return true}
 
 // --- Modal para agregar notas ---
-let modalMode=null;
-function openModal(mode){
-  modalMode=mode;
-  $("modalTitle").textContent = mode==="weekly" ? "Nueva tarea semanal" : "Nueva nota";
-  $("modalWeekly").hidden = mode!=="weekly";
-  $("modalTodo").hidden = mode!=="todo";
+function openModal(){
   $("modal").hidden=false;
-  (mode==="weekly"?$("wi"):$("ti")).focus();
+  $("ti").focus();
 }
 function closeModal(){
   $("modal").hidden=true;
-  $("wi").value="";$("wid").value="";$("ti").value="";
-  modalMode=null;
+  $("ti").value="";
 }
-function saveModal(){
-  if(modalMode==="weekly"){ if(addW()) closeModal(); }
-  else if(modalMode==="todo"){ if(addT()) closeModal(); }
-}
+function saveModal(){ if(addT()) closeModal(); }
 $("modalSave").onclick=saveModal;
 $("modalCancel").onclick=closeModal;
 $("modal").addEventListener("click",e=>{ if(e.target===$("modal")) closeModal(); });
 document.addEventListener("keydown",e=>{ if(e.key!=="Escape")return; if(!$("modal").hidden) closeModal(); if(!$("confirm").hidden) $("confirm").hidden=true; });
-["wi","wid","ti"].forEach(id=>$(id).addEventListener("keydown",e=>{ if(e.key==="Enter") saveModal(); }));
-document.querySelectorAll(".addbtn").forEach(b=>b.onclick=()=>openModal(b.dataset.modal));
+["ti"].forEach(id=>$(id).addEventListener("keydown",e=>{ if(e.key==="Enter") saveModal(); }));
+document.querySelectorAll(".addbtn").forEach(b=>b.onclick=()=>openModal());
 
 // --- Secciones desplegables (estado en localStorage) ---
-let ui=Object.assign({notas:false},store.get("bdo_ui",{}));
+let ui=Object.assign({notas:false,compact:false},store.get("bdo_ui",{}));
 function applyCollapse(card,open){const el=document.getElementById("card-"+card);if(!el)return;el.classList.toggle("collapsed",!open);const bar=el.querySelector(".col-bar");if(bar)bar.setAttribute("aria-expanded",open?"true":"false");}
 function toggleCard(card){ui[card]=!ui[card];store.set("bdo_ui",ui);applyCollapse(card,ui[card]);}
 document.querySelectorAll(".col-bar").forEach(b=>b.onclick=()=>toggleCard(b.dataset.card));
 applyCollapse("notas",ui.notas);
 
-renderB();renderT();renderW();renderSched();tick();setInterval(tick,1000);
+// --- Horarios de región: desplegable solo en compacto ---
+const schedBlock=$("schedBlock"),schedBar=$("schedBar");
+function applySched(open){
+  schedBlock.classList.toggle("closed",!open);
+  schedBar.setAttribute("aria-expanded",open?"true":"false");
+}
+schedBar.onclick=()=>applySched(schedBlock.classList.contains("closed"));
+applySched(false);
+
+// --- Vista compacta (masthead fuera, compass reducido) ---
+const ccToggle=$("ccToggle");
+function applyCompact(on){
+  document.body.classList.toggle("compact",on);
+  ccToggle.setAttribute("aria-pressed",on?"true":"false");
+  ccToggle.setAttribute("aria-label",on?"Vista normal":"Vista compacta");
+  ccToggle.title=on?"Vista normal":"Vista compacta";
+  if(on)applySched(false); // al entrar en compacto, horarios cerrados
+}
+applyCompact(!!ui.compact);
+ccToggle.onclick=()=>{ui.compact=!ui.compact;store.set("bdo_ui",ui);applyCompact(ui.compact)};
+
+syncDaily();renderD();renderB();renderT();renderW();renderSched();tick();setInterval(tick,1000);
 </script>
 </body>
 </html>
