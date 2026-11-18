@@ -192,6 +192,10 @@ input,textarea{caret-color:var(--brass-bright)}
 /* ==========================================================================
    Next Boss — the compass. The signature move.
    ========================================================================== */
+/* wrapper so the pendings can hang outside the card */
+.compass-row{display:contents}
+.pendings{display:none}
+
 .compass-card{
   position:relative;
   background:
@@ -333,7 +337,7 @@ input,textarea{caret-color:var(--brass-bright)}
     grid-template-columns:minmax(170px,1fr) minmax(0,780px) minmax(170px,1fr);
     column-gap:18px;
   }
-  .compact .compass-card{grid-column:2;grid-row:1}
+  .compact .compass-row{grid-column:2;grid-row:1;display:block;position:relative}
   .compact .clock{grid-column:2;grid-row:2;min-height:56px}
   /* narrower center column: keep the clock on one line */
   .compact .ck-date,.compact .ck-time{font-size:1.6rem;padding:0 12px}
@@ -603,6 +607,21 @@ tr.nx td{background:rgba(198,145,46,.10)}
   transition:background .15s ease;
 }
 .btn-primary:hover{background:var(--brass-bright)}
+
+/* pendientes — decorativos, colgando a la izquierda del compass en compacto.
+   Solo cuando el hueco entre el rail y el compass alcanza (~1700px). */
+@media(min-width:1700px){
+  .compact .pendings{
+    position:absolute;right:calc(100% + 14px);top:50%;transform:translateY(-50%);
+    display:flex;gap:8px;pointer-events:none;
+  }
+  .compact .pendings img{
+    width:40px;height:40px;object-fit:cover;
+    background:var(--sea-800);
+    border:1px solid var(--line-brass);border-radius:3px;
+    box-shadow:0 8px 18px -10px rgba(0,0,0,.85);
+  }
+}
 
 @media(max-width:720px){
   .top,.two{grid-template-columns:1fr}
