@@ -257,6 +257,7 @@ function alertWine(g,now,battle){
 function tick(){
   const now=new Date();
   syncDaily(now);
+  syncWeekly(now);
   $("time").textContent=pad(now.getHours())+":"+pad(now.getMinutes())+":"+pad(now.getSeconds());
   let d=now.toLocaleDateString("es-MX",{weekday:"short"});
   $("date").textContent=d.replace(/\./g,"").toUpperCase();
@@ -293,12 +294,12 @@ function renderB(){
     return `<div class="b ${done?"done":""}" data-n="${b.n}"><div class="em"><img src="${b.img}" alt="${b.n}"></div><b>${b.n}</b><div class="c">${done?"✔ ":"○ "}${c} / ${b.max}</div><small>${b.r}</small>${done?'<span class="stamp">Hecho</span>':""}</div>`}).join("");
   document.querySelectorAll(".b").forEach(e=>e.onclick=()=>{const b=BOSSES.find(x=>x.n===e.dataset.n);cnt[b.n]=(cnt[b.n]||0)>=b.max?0:(cnt[b.n]||0)+1;store.set("bdo_cnt",cnt);renderB()});
 }
-function resetWeek(){cnt={};store.set("bdo_cnt",cnt);renderB();weeklyDone=WEEKLY.map(()=>false);store.set("bdo_weekly_done",weeklyDone);renderW()}
+function resetWeek(){const k=weekKey(new Date());store.set("bdo_week_key",k);cnt={};store.set("bdo_cnt",cnt);renderB();weeklyDone=WEEKLY.map(()=>false);store.set("bdo_weekly_done",weeklyDone);renderW()}
 $("rstB").onclick=()=>{$("confirm").hidden=false;$("confirmOk").focus()};
 $("confirmOk").onclick=()=>{resetWeek();$("confirm").hidden=true};
 $("confirmCancel").onclick=()=>{$("confirm").hidden=true};
 $("confirm").addEventListener("click",e=>{if(e.target===$("confirm"))$("confirm").hidden=true});
-// Listas fijas — Semanal y Diaria no se editan; Diaria se reinicia a las 6:00 PM
+// Listas fijas — Semanal y Diaria no se editan; ambas se reinician a las 6:00 PM (Diaria a diario, Semanal los miércoles)
 const HORSE='<i class="em" aria-hidden="true">♞</i>';
 const LIANA="/assets/npc/liana.webp";
 const WEEKLY=[
@@ -326,9 +327,32 @@ function renderFixed(host,list,done,save){
     inp.onchange=e=>{done[+inp.dataset.i]=e.target.checked;save()};
   });
 }
-// Semanal fija — solo se desmarca con "Reiniciar semana"
+// Semanal fija — se reinicia automáticamente (y con "Reiniciar semana")
 let weeklyDone=store.get("bdo_weekly_done",null)||WEEKLY.map(()=>false);
 function renderW(){renderFixed($("weeklies"),WEEKLY,weeklyDone,()=>store.set("bdo_weekly_done",weeklyDone))}
+// Ciclo semanal — cambia los miércoles a las 18:00 locales
+function weekKey(now){
+  const d=new Date(now);
+  const back=(d.getDay()+4)%7; // días desde el miércoles
+  const boundary=new Date(d.getFullYear(),d.getMonth(),d.getDate()-back,18,0,0);
+  if(+d<+boundary)boundary.setDate(boundary.getDate()-7);
+  return boundary.getFullYear()+"-"+pad(boundary.getMonth()+1)+"-"+pad(boundary.getDate());
+}
+function syncWeekly(now){
+  const k=weekKey(now||new Date());
+  const stored=store.get("bdo_week_key",null);
+  let changed=false;
+  if(stored!==k){
+    store.set("bdo_week_key",k);
+    cnt={};store.set("bdo_cnt",cnt);
+    weeklyDone=WEEKLY.map(()=>false);store.set("bdo_weekly_done",weeklyDone);
+    changed=true;
+  }else if(!Array.isArray(weeklyDone)||typeof weeklyDone[0]!=="boolean"){
+    weeklyDone=WEEKLY.map(()=>false);store.set("bdo_weekly_done",weeklyDone);
+    changed=true;
+  }
+  if(changed){renderB();renderW();}
+}
 // Diaria fija — el ciclo cambia a las 18:00 locales
 function dayKey(now){
   const d=new Date(now);
@@ -403,7 +427,7 @@ function applyCompact(on){
 applyCompact(!!ui.compact);
 ccToggle.onclick=()=>{ui.compact=!ui.compact;store.set("bdo_ui",ui);applyCompact(ui.compact)};
 
-syncDaily();renderD();renderB();renderT();renderW();renderSched();tick();setInterval(tick,1000);
+syncDaily();syncWeekly();renderD();renderB();renderT();renderW();renderSched();tick();setInterval(tick,1000);
 </script>
 </body>
 </html>
